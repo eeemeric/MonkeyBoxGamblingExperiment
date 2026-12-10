@@ -21,9 +21,15 @@ import math
 import traceback
 import queue
 
+from macaque_face import FaceDetector, FaceConfirmer
+
 from picamera2 import Picamera2
 from picamera2.encoders import H264Encoder
 from picamera2.outputs import CircularOutput
+
+# "macaque" for the animals, "human" for the human pilot
+FACE_SPECIES = "macaque"
+
 
 class CameraDetectionSystem:
     def __init__(self, output_dir=None):
@@ -39,6 +45,7 @@ class CameraDetectionSystem:
         # Ensure directory exists
         output_dir.mkdir(parents=True, exist_ok=True)
         self.output_dir = str(os.path.join(output_dir,"Album"))
+        os.makedirs(self.output_dir, exist_ok=True)
         print(f"Video output directory: {self.output_dir}")
         
         # Video recording
@@ -61,20 +68,11 @@ class CameraDetectionSystem:
 
 
         print('Face detection setup...')
-        # Face detection - use downloaded cascade file
-        cascade_file = os.path.expanduser('~/opencv_cascades/haarcascade_frontalface_default.xml')
+        # A face must be seen in 3 of the last 5 frames, so that one false
+        # detection cannot start a trial.
+        self.face_detector = FaceDetector(species=FACE_SPECIES)
+        self.face_confirmer = FaceConfirmer(required=3, window=5)
 
-        if os.path.exists(cascade_file):
-            self.face_cascade = cv2.CascadeClassifier(cascade_file)
-            print(f'Loaded face cascade from: {cascade_file}')
-        else:
-            print(f"Error: Cascade file not found at {cascade_file}")
-            print("Please download it using:")
-            print("mkdir -p ~/opencv_cascades")
-            print("cd ~/opencv_cascades")
-            print("wget https://raw.githubusercontent.com/opencv/opencv/master/data/haarcascades/haarcascade_frontalface_default.xml")
-            exit()
-                
         print('Motion detection setup...')
         # Motion detection
         self.background_subtractor = None
@@ -147,6 +145,7 @@ class CameraDetectionSystem:
         # Reset flags
         self.motion_detected_flag = False
         self.face_detected_flag = False
+        self.face_confirmer.reset()
         
         # Create fresh background subtractor for motion detection
         self.background_subtractor = cv2.createBackgroundSubtractorMOG2(
@@ -190,15 +189,9 @@ class CameraDetectionSystem:
                     
             # Phase 2: Face Detection (only after motion detected)
             elif not self.face_detected_flag:
-                gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-                faces = self.face_cascade.detectMultiScale(
-                    gray,
-                    scaleFactor=1.1,
-                    minNeighbors=5,
-                    minSize=(50, 50)
-                )
+                faces = self.face_detector.detect(frame)
                 
-                if len(faces) > 0:
+                if self.face_confirmer.update(len(faces)):
                     print(f"Face detected! {len(faces)} face(s) found")
                     self.face_detected_flag = True
                     break  # Exit detection loop to run trial
@@ -845,7 +838,8 @@ class experiment():
     def wait_for_motion_and_face(self):
         """
         Wait for motion detection, then face detection
-        Returns True if both detected, False if user quits
+        Returns True if both detected, False if user quits or no motion is seen,
+        None if there was motion but no face (the caller should wait again)
         """
         # Reset detection system
         self.camera_system.reset_for_new_detection_cycle()
@@ -899,7 +893,7 @@ class experiment():
             time.sleep(0.01)
         
         print("Face detection timeout - returning to motion detection")
-        return False
+        return None
     
 
     def setup_new_trial(self):
@@ -1470,6 +1464,8 @@ class experiment():
             # Camera detection cycle: motion -> face -> trial
             if not self.SIMULATE:
                 result = self.wait_for_motion_and_face()
+                if result is None:  # Motion but no face: keep waiting
+                    continue
                 if not result:  # User pressed Q or quit during detection
                     running = False
                     break

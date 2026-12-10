@@ -110,17 +110,18 @@ The system generates detailed behavioral datasets including:
 ### Requirements:
 - Python 3.7+
 - pygame
-- opencv-python
+- opencv-python 4.x (not 5)
 - picamera2
 - numpy
 - serial (pyserial)
 
-### Camera Cascade Files:
-Download Haar Cascade classifier for face detection:
+### Face detection:
+The macaque face models are in `models/`; nothing needs downloading. Set `FACE_SPECIES` at the top of
+`MonkeyBoxGamblingExperiment.py` to `"macaque"` (animals) or `"human"` (pilot).
+Use OpenCV 4: OpenCV 5 removed the cascade detector.
 ```bash
-mkdir -p ~/opencv_cascades
-cd ~/opencv_cascades
-wget https://raw.githubusercontent.com/opencv/opencv/master/data/haarcascades/haarcascade_frontalface_default.xml
+sudo apt install python3-opencv python3-picamera2 python3-skimage python3-sklearn
+```
 
 ###### Bash
 python MonkeyBoxGamblingExperiment.py
