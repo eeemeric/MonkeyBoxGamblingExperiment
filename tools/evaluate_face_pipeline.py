@@ -7,10 +7,11 @@ Usage:
     git clone https://github.com/clwitham/MacaqueFaces
     cd MacaqueFaces && mkdir data && cd data && unzip ../ModelSet/MacaqueFaces.zip && cd ../..
     python tools/evaluate_face_pipeline.py --mf MacaqueFaces \
-        --false-positives 34,37,44,52,55,56,58,60,70,71,72,74,75,77,90
+        --false-positives 4,36,39,46,51,54,56,59,61,65,67,70,75,76,77,79,80,81,82,83,97
 
 --false-positives is a visual labelling of face_eval/detections_macaque.jpg
-(which of the 91 macaque-cascade detections are not faces); check it yourself.
+(which of the 98 macaque-cascade detections are not faces). The numbering depends on
+the OpenCV version (this list: 4.14), so check it yourself.
 
 Part A -- detection on MacaqueFaces_Test.mp4 (six rhesus monkeys, 1080p):
     every 10th frame (2 fps) is run through the human Haar cascade (what the
@@ -22,13 +23,15 @@ Part B -- identification on the ModelSet face crops (34 individuals):
     (1) 100 random pairs of individuals, the Stage 1 situation (two animals);
     (2) all 34 individuals at once, a colony-scale situation;
     repeated for 10, 25 and 50 training images per animal.
+Part C -- unfamiliar animals: enroll some individuals (first 50 images), then show
+    the last 50 images of those and of four individuals that were not enrolled.
 """
-import argparse, glob, itertools, os, random, sys, time
+import argparse, glob, itertools, os, random, re, sys, time
 import cv2
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from mnky_bx.face_recognition_system.macaque_face import FaceDetector, FaceIdentifier  # noqa: E402
+from mnky_bx.face_recognition_system.macaque_face import UNKNOWN, FaceDetector, FaceIdentifier  # noqa: E402
 
 
 def part_a(mf, out, fp):
@@ -103,6 +106,38 @@ def part_b(mf, seed=0):
     return results
 
 
+def part_c(mf, seed=99, repeats=30):
+    root = os.path.join(mf, "data", "MacaqueFaces", "Random")
+
+    class Precomputed(FaceIdentifier):
+        def features(self, crop):
+            return crop
+
+    def number(f):
+        return int(re.search(r"(\d+)\.jpg$", f)[1])
+
+    ident = FaceIdentifier()
+    feats = {a: [ident.features(cv2.imread(f, cv2.IMREAD_GRAYSCALE))
+                 for f in sorted(glob.glob(os.path.join(root, a, "*.jpg")), key=number)]
+             for a in sorted(os.listdir(root))}
+    print("Part C: animals that were not enrolled")
+    for n in (2, 4, 12):
+        for n_train in (25, 50):
+            rng, rates = random.Random(seed), []
+            for _ in range(repeats):
+                chosen = rng.sample(sorted(feats), n + 4)
+                enrolled, strangers = chosen[:n], chosen[n:]
+                m = Precomputed().fit([x for a in enrolled for x in feats[a][:50][::50 // n_train]],
+                                      np.repeat(enrolled, n_train).tolist())
+                got = {a: m.predict(feats[a][50:])[0] for a in chosen}
+                right = np.mean([l == a for a in enrolled for l in got[a]])
+                wrong = np.mean([l not in (a, UNKNOWN) for a in enrolled for l in got[a]])
+                rates.append((right, wrong, np.mean([l == UNKNOWN for a in strangers for l in got[a]])))
+            r, w, u = np.mean(rates, axis=0)
+            print(f"  {n:2d} enrolled, {n_train} images each: enrolled named correctly {r:.1%}, "
+                  f"given a wrong name {w:.1%}; strangers called unknown {u:.0%}")
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--mf", default="MacaqueFaces")
@@ -114,3 +149,4 @@ if __name__ == "__main__":
     fp = None if a.false_positives is None else {int(x) for x in a.false_positives.split(",")}
     part_a(a.mf, a.out, fp)
     part_b(a.mf)
+    part_c(a.mf)

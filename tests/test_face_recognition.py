@@ -2,12 +2,11 @@
 """
 Tests for mnky_bx.face_recognition_system.macaque_face
 
-Run (the shared conftest.py currently imports mock hardware that is still
-being written, so skip it for these tests):
-    pytest --noconftest tests/test_face_recognition.py -v
+Run:
+    pytest tests/test_face_recognition.py -v
 
 Optional check on real macaque images (Witham 2018 MacaqueFaces data):
-    MACAQUEFACES_DIR=/path/to/MacaqueFaces pytest --noconftest tests/test_face_recognition.py -v
+    MACAQUEFACES_DIR=/path/to/MacaqueFaces pytest tests/test_face_recognition.py -v
 """
 import json
 import os
@@ -92,8 +91,11 @@ def test_identifier_separates_two_subjects():
     ident = trained_identifier()
     a, b = texture(1), texture(2)
     labels, probs = ident.predict(a[15:] + b[15:])
-    assert labels == ["subject_id_01"] * 5 + ["subject_id_02"] * 5
-    assert np.all(probs >= ident.reject_prob)
+    # About 10% of known faces are expected to come back as 'unknown' (false_unknown),
+    # but none may get the other subject's name.
+    truth = ["subject_id_01"] * 5 + ["subject_id_02"] * 5
+    assert all(l in (t, UNKNOWN) for l, t in zip(labels, truth))
+    assert labels.count(UNKNOWN) <= 2
 
 
 def test_identifier_returns_unknown_below_threshold():
@@ -101,6 +103,39 @@ def test_identifier_returns_unknown_below_threshold():
     ident.reject_prob = 1.01                      # nothing can pass
     labels, _ = ident.predict(texture(1)[:3])
     assert labels == [UNKNOWN] * 3
+
+
+def test_identifier_rejects_a_stranger():
+    labels, _ = trained_identifier().predict(texture(3) + texture(4))
+    assert labels.count(UNKNOWN) >= 0.9 * len(labels)
+
+
+def test_stranger_rejection_survives_save_and_load(tmp_path):
+    trained_identifier().save(tmp_path / "id.pkl")
+    labels, _ = FaceIdentifier.load(tmp_path / "id.pkl").predict(texture(3))
+    assert set(labels) == {UNKNOWN}
+
+
+def test_old_model_file_still_loads(tmp_path):
+    """Files saved before stranger rejection lack the familiarity model."""
+    ident = trained_identifier()
+    for name in ("familiarity", "min_similarity", "false_unknown"):
+        del ident.__dict__[name]
+    ident.save(tmp_path / "old.pkl")
+    assert FaceIdentifier.load(tmp_path / "old.pkl").predict(texture(1)[:1])[0] == ["subject_id_01"]
+
+
+def test_higher_false_unknown_is_stricter():
+    crops, labels = texture(1) + texture(2), ["a"] * 20 + ["b"] * 20
+    loose, strict = (FaceIdentifier(false_unknown=f).fit(crops, labels) for f in (0.01, 0.3))
+    assert strict.min_similarity > loose.min_similarity
+
+
+def test_unknown_frames_count_against_a_name():
+    log = [dict(trial="t1", frame=str(k), faces=[dict(identity=i)])
+           for k, i in enumerate(["a", UNKNOWN, UNKNOWN])]
+    assert trial_identities(log) == {"t1": "unassigned"}
+    assert trial_identities(log[1:]) == {"t1": "unassigned"}
 
 
 def test_identifier_needs_two_subjects_and_training():

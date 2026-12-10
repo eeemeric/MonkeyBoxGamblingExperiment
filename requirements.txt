@@ -1,0 +1,9 @@
+# OpenCV 5 removed cv2.CascadeClassifier, which the face detector needs.
+opencv-python>=4.8,<5
+numpy
+scikit-image
+scikit-learn
+pygame
+pyserial
+pytest
+# Raspberry Pi camera: sudo apt install python3-picamera2 (not installed with pip)

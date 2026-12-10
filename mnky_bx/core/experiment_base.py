@@ -53,7 +53,8 @@ class ExperimentBase:
         logger_instance,
         database,
         hardware,
-        conditions_file: Path = None
+        conditions_file: Path = None,
+        camera=None
     ):
         """
         Initialize experiment.
@@ -64,11 +65,15 @@ class ExperimentBase:
             database: Database manager
             hardware: HardwareController (Arduino/Feather)
             conditions_file: Path to conditions.json (defaults to config value)
+            camera: Optional CameraSystem. If given, each trial waits until a
+                face is confirmed; if None, trials run back to back.
         """
         self.config = config
         self.logger = logger_instance
         self.database = database
         self.hardware = hardware
+        self.camera = camera
+        self.detected_subject = None  # identity seen before the current trial
         
         # Initialize condition manager (SEPARATE RESPONSIBILITY)
         from mnky_bx.core.condition_manager import ConditionManager
@@ -104,6 +109,9 @@ class ExperimentBase:
             self.logger.info("Starting experiment session")
             
             while self.condition_manager.should_continue_session():
+                if self.camera is not None and not self.wait_for_subject():
+                    self.logger.info("Session ended while waiting for a subject")
+                    break
                 try:
                     self.run_trial()
                     self.trial_number += 1
@@ -116,8 +124,38 @@ class ExperimentBase:
             self.logger.info("Session interrupted by user")
         
         finally:
+            if self.camera is not None:
+                self.camera.close()
             pygame.quit()
             self.log_session_summary()
+    
+    def wait_for_subject(self) -> bool:
+        """
+        Wait until a face is confirmed in front of the camera.
+        
+        A timeout (no motion, or motion without a face) starts a new wait.
+        
+        Returns:
+            True when a face is confirmed, False if the user quit
+        """
+        while True:
+            result = self.camera.wait_for_face(should_stop=self._quit_requested)
+            if result.status == "confirmed":
+                self.detected_subject = result.identity
+                self.logger.info(f"Face confirmed: {result.identity}")
+                return True
+            if result.status == "stopped":
+                return False
+            self.logger.debug(f"No subject yet: {result.status}")
+    
+    @staticmethod
+    def _quit_requested() -> bool:
+        """True if the window was closed or Q was pressed"""
+        return any(
+            event.type == pygame.QUIT
+            or (event.type == pygame.KEYDOWN and event.key == pygame.K_q)
+            for event in pygame.event.get()
+        )
     
     def run_trial(self):
         """
@@ -188,7 +226,8 @@ class ExperimentBase:
             metadata={
                 "choice": self.choice,
                 "success": self.trial_success,
-                "response_time": self.get_response_time()
+                "response_time": self.get_response_time(),
+                "detected_subject": self.detected_subject
             }
         )
         

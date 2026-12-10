@@ -38,7 +38,7 @@ class MockEvent:
         return (
             f"MockEvent({self.event_type}, "
             f"{self.details}, "
-            f "{self.timestamp.strftime('%H:%M:%S')})"
+            f"{self.timestamp.strftime('%H:%M:%S')})"
         )
 
 
@@ -355,8 +355,11 @@ class MockHardwareController(BaseController):
         
         if wait:
             time.sleep(self.motor_delay_ms / 1000.0)
-            self.motor_position = position_mm
-            self.motor_is_moving = False
+            self._finish_move(position_mm)
+        else:
+            timer = threading.Timer(self.motor_delay_ms / 1000.0, self._finish_move, [position_mm])
+            timer.daemon = True
+            timer.start()
         
         self._record_event(
             "motor_moved",
@@ -364,6 +367,10 @@ class MockHardwareController(BaseController):
         )
         
         return True
+    
+    def _finish_move(self, position_mm: float):
+        self.motor_position = position_mm
+        self.motor_is_moving = False
     
     def get_motor_position(self) -> Optional[float]:
         """Get motor position"""

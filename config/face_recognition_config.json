@@ -6,6 +6,24 @@
     "distance_threshold": 0.6,
     "description": "Face is recognized if distance < distance_threshold"
   },
+  "detection": {
+    "species": "macaque",
+    "verify": true,
+    "verify_rule": "one_eye",
+    "scale": 0.5,
+    "min_face": 60,
+    "min_neighbors": null,
+    "confirm_required": 3,
+    "confirm_window": 5,
+    "motion_threshold": 5000,
+    "motion_timeout_s": 300,
+    "face_timeout_s": 10,
+    "description": "Face gate before each trial. species: 'macaque' or 'human' (pilot). verify_rule: 'one_eye' or 'both_eyes' (Witham's MATLAB rule)"
+  },
+  "identification": {
+    "model_file": "subjects/face_identifier.pkl",
+    "description": "Trained FaceIdentifier; identity is 'unknown' if this file does not exist"
+  },
   "unrecognized_clustering": {
     "enabled": true,
     "clustering_algorithm": "dbscan",

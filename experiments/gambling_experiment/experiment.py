@@ -33,7 +33,7 @@ class GamblingExperiment(ExperimentBase):
     Trial flow is defined in scenes.py.
     """
     
-    def __init__(self, config, logger_instance, database, hardware, conditions_file=None):
+    def __init__(self, config, logger_instance, database, hardware, conditions_file=None, camera=None):
         """
         Initialize gambling experiment.
         
@@ -43,8 +43,9 @@ class GamblingExperiment(ExperimentBase):
             database: Database manager
             hardware: HardwareController
             conditions_file: Optional path to conditions.json
+            camera: Optional CameraSystem that gates trials on a face
         """
-        super().__init__(config, logger_instance, database, hardware, conditions_file)
+        super().__init__(config, logger_instance, database, hardware, conditions_file, camera)
         
         # Load scene library
         self.scene_lib = GamblingScenes(self)
